@@ -63,12 +63,18 @@ To reproduce a deployment later, clone, then `git checkout <commit>`.
 cp upstream/template.env .env
 chmod 600 .env
 
-# replace a variable if it exists in .env, warn otherwise
+# set a variable in .env:
+#   1. replace the active line if there is one,
+#   2. else uncomment the template's commented line (e.g. "# NGINX_HTTP_PORT=80"),
+#   3. else append the variable at the end of the file.
 setenv() {
   if grep -q "^$1=" .env; then
     sed -i "s|^$1=.*|$1=$2|" .env
+  elif grep -q "^#[[:space:]]*$1=" .env; then
+    sed -i "0,/^#[[:space:]]*$1=/s|^#[[:space:]]*$1=.*|$1=$2|" .env
   else
-    echo "WARNING: $1 not found in template.env, set it manually" >&2
+    echo "$1=$2" >> .env
+    echo "NOTE: $1 was not in template.env, appended at the end of .env" >&2
   fi
 }
 
@@ -79,14 +85,24 @@ setenv MYSQL_PASSWORD "$(openssl rand -hex 16)"
 setenv MYSQL_ROOT_PASSWORD "$(openssl rand -hex 16)"
 setenv REDIS_PASSWORD "$(openssl rand -hex 16)"
 setenv ENCRYPTION_KEY "$(openssl rand -hex 32)"
+
+# check: every variable must be active exactly once (values are not printed)
+for v in BASE_URL NGINX_HTTP_PORT NGINX_HTTPS_PORT MYSQL_PASSWORD \
+         MYSQL_ROOT_PASSWORD REDIS_PASSWORD ENCRYPTION_KEY; do
+  printf '%-22s %s\n' "$v" "$(grep -c "^$v=" .env)"
+done
 ```
+
+Every line of the check must end with `1`. A `0` means the variable is still commented out or missing, a `2` or more means it is defined twice (the last definition wins, remove the duplicate).
 
 Notes:
 
 - **`BASE_URL` is mandatory** and must be **exactly** the URL you type in the browser (scheme, host and port). A mismatch causes wrong redirects and CSRF errors.
 - `MYSQL_PASSWORD` must be alphanumeric (no special characters), as upstream requires. `openssl rand -hex` guarantees that.
 - Do this **before the first start**. The database is initialised with these passwords on first boot; changing them afterwards without recreating the volume breaks the connection.
-- If a `WARNING` is printed (for example a variable that is commented out in the template), open `.env` and set it by hand.
+- Many variables are **commented out** in the upstream template (for example `# NGINX_HTTP_PORT=80`). `setenv` uncomments them. A variable that is absent from the template is appended at the end of `.env` and reported with a `NOTE`.
+- `setenv` must be defined in every new terminal where you use it. Do not use values containing `|` or `&` (the generated ones never do).
+- If you already ran an earlier version of these commands, simply start again from `cp upstream/template.env .env`. This is safe **before the first start**, since the database has not been initialised with any password yet.
 - Keep `CORE_TAG` and `MODULES_TAG` as copied from the template. They pin the image versions. Do not replace them with `latest`.
 
 Make sure these entries are in the repository `.gitignore`:
@@ -224,19 +240,22 @@ MISP runs happily on 4 GB at small scale, and its footprint depends mostly on th
 
 Each value is the number of jobs that queue can process **in parallel**. Fewer workers means less memory but longer waiting time under load; the queues stay independent, so a slow feed import does not block urgent (`prio`) jobs.
 
-```bash
-cat >> .env <<'EOF'
+Use the `setenv` function from step 2.1 (redefine it if you opened a new terminal). It uncomments the template's lines if they are commented out, and appends the variables if the template does not have them.
 
-# Low-memory tuning (16 GB host)
-NUM_WORKERS_DEFAULT=2
-NUM_WORKERS_PRIO=2
-NUM_WORKERS_EMAIL=1
-NUM_WORKERS_UPDATE=1
-NUM_WORKERS_CACHE=1
-EOF
+```bash
+# run from misp/installation (the directory that contains .env),
+# then go back to upstream/ for the `dc` commands below
+
+setenv NUM_WORKERS_DEFAULT 2
+setenv NUM_WORKERS_PRIO 2
+setenv NUM_WORKERS_EMAIL 1
+setenv NUM_WORKERS_UPDATE 1
+setenv NUM_WORKERS_CACHE 1
+
+grep -E '^NUM_WORKERS_' .env       # each variable must appear once
 ```
 
-If the template already defines these variables, edit the existing lines instead of appending duplicates. Settings driven by environment variables are enforced **at every start of `misp-core`**, so recreate the container to apply them, then check that they arrived:
+Settings driven by environment variables are enforced **at every start of `misp-core`**, so recreate the container to apply them, then check that they arrived:
 
 ```bash
 dc up -d
