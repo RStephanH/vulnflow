@@ -1,0 +1,19 @@
+# Local override for the upstream MISP stack.
+# Used with: docker compose -f upstream/docker-compose.yml -f docker-compose.local.yml
+# Requires Docker Compose >= 2.24 (for the !override tag).
+#
+# Do NOT edit upstream/docker-compose.yml: put our changes here.
+
+services:
+  # 1. Publish the web entry point on 127.0.0.1 only.
+  #    The container-side ports (80 and 443) must match what upstream defines:
+  #    verify with `dc config | grep -B1 -A6 "ports:"` and adjust if needed.
+  misp-nginx:
+    ports: !override
+      - "127.0.0.1:${NGINX_HTTP_PORT:-9080}:80"
+      - "127.0.0.1:${NGINX_HTTPS_PORT:-9443}:443"
+
+  # 2. Optional memory cap for a 16 GB host shared with other tools.
+  #    Uncomment, then `dc up -d`, and measure with `docker stats`.
+  # misp-core:
+  #   mem_limit: 5g
