@@ -158,7 +158,7 @@ dc config --services                       # confirm the service names
 dc config | grep -B1 -A6 "ports:"
 ```
 
-You should see `host_ip: 127.0.0.1` for both published ports, and only two published ports in total. If the container-side ports in the output differ from `80`/`443`, adjust `docker-compose.local.yml` to match what upstream defines. Then:
+You should see `host_ip: 127.0.0.1` for both published ports, and only two published ports in total. The container-side ports must be `8080` and `8443`: the `misp-nginx` image runs as a non-root user and exposes those, not 80/443 (confirm with `docker image inspect ghcr.io/misp/misp-docker/misp-nginx:latest --format '{{json .Config.ExposedPorts}}'`). Then:
 
 ```bash
 dc pull
@@ -319,6 +319,7 @@ Do **not** delete the `upstream/` directory to upgrade: the bind-mounted data li
 | Database authentication errors after editing `MYSQL_PASSWORD` | The database was already initialised with the old password. Restore the old value, or reset with `dc down --volumes` (**loses data**) |
 | Feed never updates, jobs pile up | *Administration > Jobs > Worker Status*: a queue with 0 workers, or stuck workers; check `NUM_WORKERS_*` |
 | `.env` change has no effect | Recreate the container: `dc up -d`; verify with `dc exec misp-core env` |
+| `ERR_EMPTY_RESPONSE`, or `curl` prints nothing, although `ss` shows the ports open | The override maps to the wrong container-side ports. They must be `8080` and `8443` (see step 3), not 80/443 |
 | Ports published on `0.0.0.0` | The `-f ../docker-compose.local.yml` flag is missing, or Compose is older than 2.24 |
 | Build or start still fails | Follow the upstream section *"The image build fails or the image builds, but the container fails to start"* and attach your logs to an issue |
 
