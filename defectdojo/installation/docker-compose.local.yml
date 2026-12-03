@@ -1,0 +1,22 @@
+# VulnFlow local override for the upstream DefectDojo docker-compose.yml.
+#
+# Why: the upstream file publishes ports 8080 and 8443 on 0.0.0.0, which
+# exposes DefectDojo to the whole network and bypasses ufw (Docker writes its
+# own iptables rules). We bind them to 127.0.0.1 and reach them through an
+# SSH tunnel instead.
+#
+# Requires Docker Compose >= 2.24: `!override` REPLACES the upstream `ports`
+# list. Without it, Compose would append our entries to the upstream ones.
+services:
+  nginx:
+    ports: !override
+      - target: 8080
+        published: ${DD_PORT:-8080}
+        host_ip: 127.0.0.1
+        protocol: tcp
+        mode: host
+      - target: 8443
+        published: ${DD_TLS_PORT:-8443}
+        host_ip: 127.0.0.1
+        protocol: tcp
+        mode: host
