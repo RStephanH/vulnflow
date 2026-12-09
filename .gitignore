@@ -1,0 +1,6 @@
+.env
+*.crt
+*.key
+ssl/
+data/
+
