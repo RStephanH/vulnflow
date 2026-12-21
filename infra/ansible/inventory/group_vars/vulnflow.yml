@@ -1,0 +1,14 @@
+---
+# Variables applied to every host of the "vulnflow" group.
+# Only the values you MUST decide are here; all other defaults live in
+# roles/*/defaults/main.yml.
+
+# Upstream DefectDojo git tag to deploy (list tags with the command in the README).
+defectdojo_version: "3.5.400"
+
+# Address DefectDojo listens on: 127.0.0.1 (this machine only) or the FIXED IP of an
+# internal interface. Never 0.0.0.0.
+defectdojo_bind_ip: "127.0.0.1"
+
+# Extra names/addresses to put in the certificate, e.g. ["DNS:dojo.example.lan"]
+defectdojo_extra_sans: []

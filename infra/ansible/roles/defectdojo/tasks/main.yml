@@ -1,0 +1,196 @@
+---
+# Each block below matches a step of the DefectDojo README.
+
+# ---- Prerequisites -----------------------------------------------------------------
+- name: Check the variables
+  ansible.builtin.assert:
+    that:
+      - defectdojo_version | length > 0
+      - defectdojo_bind_ip != '0.0.0.0'
+    fail_msg: "defectdojo_version must be set and defectdojo_bind_ip must not be 0.0.0.0."
+
+- name: Install git and openssl (distribution packages)
+  ansible.builtin.apt:
+    name: [git, openssl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Read the Docker Compose version
+  ansible.builtin.command: docker compose version --short
+  register: defectdojo_compose_version
+  changed_when: false
+
+- name: Check Compose >= 2.24
+  ansible.builtin.assert:
+    that:
+      - defectdojo_compose_version.stdout | trim | regex_replace('^v', '') is version('2.24', '>=')
+    fail_msg: "Docker Compose >= 2.24 is required (found {{ defectdojo_compose_version.stdout }})."
+
+# ---- Step 1: clone upstream at a pinned version -------------------------------------
+- name: Create the installation and ssl directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ defectdojo_install_dir }}", mode: "0755" }
+    - { path: "{{ defectdojo_ssl_dir }}", mode: "0755" }
+
+- name: Clone upstream DefectDojo at the pinned tag
+  ansible.builtin.git:
+    repo: "{{ defectdojo_repo_url }}"
+    dest: "{{ defectdojo_upstream_dir }}"
+    version: "{{ defectdojo_version }}"
+    depth: 1
+
+# ---- Step 2.1: environment file ------------------------------------------------------
+# Secrets are generated ONCE (force: false = never overwrite an existing file).
+# The AES key encrypts stored credentials: regenerating it would break existing data.
+- name: Create .env with fresh secrets (only if it does not exist yet)
+  ansible.builtin.copy:
+    dest: "{{ defectdojo_env_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    force: false
+    content: |
+      DD_SECRET_KEY={{ lookup('ansible.builtin.password', '/dev/null chars=ascii_letters,digits length=64') }}
+      DD_CREDENTIAL_AES_256_KEY={{ lookup('ansible.builtin.password', '/dev/null chars=ascii_letters,digits length=32') }}
+  no_log: true
+
+# ---- Steps 2.1 / 2.2: non-secret values (updated whenever the variables change) ------
+- name: Set versions, bind address and port in .env
+  ansible.builtin.lineinfile:
+    path: "{{ defectdojo_env_file }}"
+    regexp: "^{{ item.key }}="
+    line: "{{ item.key }}={{ item.value }}"
+  loop:
+    - { key: DJANGO_VERSION, value: "{{ defectdojo_image_tag }}" }
+    - { key: NGINX_VERSION, value: "{{ defectdojo_image_tag }}" }
+    - { key: DD_BIND_IP, value: "{{ defectdojo_bind_ip }}" }
+    - { key: DD_TLS_PORT, value: "{{ defectdojo_tls_port }}" }
+
+- name: Install our compose override
+  ansible.builtin.copy:
+    src: docker-compose.local.yml
+    dest: "{{ defectdojo_local_compose }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# ---- Step 2.3: self-signed certificate -----------------------------------------------
+# "creates:" makes the command idempotent: it is skipped when the file already exists,
+# so the certificate stays stable across runs. To renew, delete ssl/nginx.crt and re-run.
+- name: Generate the self-signed certificate (only if missing)
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -subj
+      - /CN=localhost
+      - -nodes
+      - -newkey
+      - rsa:4096
+      - -keyout
+      - "{{ defectdojo_ssl_dir }}/nginx.key"
+      - -out
+      - "{{ defectdojo_ssl_dir }}/nginx.crt"
+      - -days
+      - "{{ defectdojo_cert_days }}"
+      - -addext
+      - "subjectAltName = {{ defectdojo_san_list | join(', ') }}"
+    creates: "{{ defectdojo_ssl_dir }}/nginx.crt"
+  vars:
+    defectdojo_san_list: >-
+      {{ (['DNS:localhost', 'IP:127.0.0.1', 'IP:::1', 'IP:' ~ defectdojo_bind_ip] + defectdojo_extra_sans) | unique }}
+
+# ---- Step 3.2: pull images, give nginx access to the key ------------------------------
+- name: Pull the images that are missing
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ defectdojo_upstream_dir }}"
+    project_name: "{{ defectdojo_project_name }}"
+    files:
+      - docker-compose.yml
+      - docker-compose.override.https.yml
+      - "{{ defectdojo_local_compose }}"
+    env_files:
+      - "{{ defectdojo_env_file }}"
+    policy: missing
+
+- name: Find the group id the nginx container runs with
+  ansible.builtin.command: >-
+    docker run --rm --entrypoint id defectdojo/defectdojo-nginx:{{ defectdojo_image_tag }} -g
+  register: defectdojo_nginx_gid
+  changed_when: false
+
+- name: Let that group read the private key (mode 640)
+  ansible.builtin.file:
+    path: "{{ defectdojo_ssl_dir }}/nginx.key"
+    owner: root
+    group: "{{ defectdojo_nginx_gid.stdout | trim }}"
+    mode: "0640"
+
+# ---- Step 3.3: start -----------------------------------------------------------------
+- name: Start DefectDojo
+  community.docker.docker_compose_v2:
+    project_src: "{{ defectdojo_upstream_dir }}"
+    project_name: "{{ defectdojo_project_name }}"
+    files:
+      - docker-compose.yml
+      - docker-compose.override.https.yml
+      - "{{ defectdojo_local_compose }}"
+    env_files:
+      - "{{ defectdojo_env_file }}"
+    state: present
+    pull: never
+
+# ---- Step 4: verify ------------------------------------------------------------------
+- name: Wait for the web interface (first start takes several minutes)
+  ansible.builtin.uri:
+    url: "https://{{ defectdojo_bind_ip }}:{{ defectdojo_tls_port }}/"
+    ca_path: "{{ defectdojo_ssl_dir }}/nginx.crt"
+    validate_certs: true
+    follow_redirects: none
+    status_code: [200, 301, 302]
+  register: defectdojo_web
+  until: defectdojo_web.status is defined and defectdojo_web.status in [200, 301, 302]
+  retries: 60
+  delay: 10
+  changed_when: false
+
+- name: Check that nginx serves OUR certificate (same SHA-256 fingerprint)
+  ansible.builtin.shell: |
+    set -o pipefail
+    expected=$(openssl x509 -in {{ defectdojo_ssl_dir }}/nginx.crt -noout -fingerprint -sha256)
+    served=$(openssl s_client -connect {{ defectdojo_bind_ip }}:{{ defectdojo_tls_port }} -servername {{ defectdojo_bind_ip }} </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256)
+    [ "$expected" = "$served" ]
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Check that plain HTTP (8080) is not published
+  ansible.builtin.wait_for:
+    host: "{{ defectdojo_bind_ip }}"
+    port: 8080
+    state: stopped
+    timeout: 5
+
+# ---- Step 5: admin password (only when asked: ansible-playbook ... --tags admin_password)
+- name: Read the generated admin password from the initializer logs
+  ansible.builtin.shell: |
+    set -o pipefail
+    docker logs "$(docker ps -aq --filter label=com.docker.compose.project={{ defectdojo_project_name }} --filter label=com.docker.compose.service=initializer | head -n1)" 2>&1 | grep "Admin password:"
+  args:
+    executable: /bin/bash
+  register: defectdojo_admin_password
+  changed_when: false
+  tags: [never, admin_password]
+
+- name: Display it (store it in a password manager, never in Git)
+  ansible.builtin.debug:
+    msg: "{{ defectdojo_admin_password.stdout }}"
+  tags: [never, admin_password]

@@ -1,0 +1,9 @@
+---
+- name: Deploy DefectDojo (Docker CE + Docker Compose)
+  hosts: vulnflow
+  become: true            # run the tasks as root through sudo
+  roles:
+    - role: docker        # step 0: Docker Engine from Docker's official repository
+      tags: [docker]
+    - role: defectdojo    # steps 1-5 of the DefectDojo README
+      tags: [defectdojo]

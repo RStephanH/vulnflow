@@ -3,12 +3,12 @@ import os, json, getpass
 import requests, urllib3
 
 # ===================== SETTINGS TO ADAPT =====================
-WAZUH_URL = "https://WAZUH_IP:9200"
+WAZUH_URL = "https://10.200.42.98:9200"
 WAZUH_USER = "defectdojo-export"
-DD_URL = "https://DEFECTDOJO_IP:PORT"
+DD_URL = "https://10.200.42.98:8443"
 ORGANIZATION = "Demo-Org"
 SEVERITY = "Critical"
-WORKSTATION_PREFIX = "WKS"
+WORKSTATION_PREFIX = "MG"
 PAGE_SIZE = 10000
 MAX_PAGES = 1  # 0 = all pages; 1 = quick test
 DRY_RUN = False  # True = export only, nothing is sent to DefectDojo

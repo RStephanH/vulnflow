@@ -1,0 +1,49 @@
+---
+# Method used here: THIRD-PARTY APT REPOSITORY (signed key + repository + apt install).
+# Debian's default repository also ships "docker.io", but it is a distribution build;
+# we want Docker's own, up-to-date packages (Docker CE).
+
+- name: Check that the target is a Debian system
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['distribution'] == 'Debian'
+    fail_msg: "This role only supports Debian (found {{ ansible_facts['distribution'] }})."
+
+- name: Remove conflicting distribution packages
+  ansible.builtin.apt:
+    name: "{{ docker_conflicting_packages }}"
+    state: absent
+  when: docker_remove_conflicting | bool
+
+- name: Install prerequisites (distribution packages)
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - python3-debian     # required by the deb822_repository module below
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Add Docker's official apt repository (signed with Docker's GPG key)
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: [deb]
+    uris: "{{ docker_repo_uri }}"
+    suites: ["{{ ansible_facts['distribution_release'] }}"]
+    components: [stable]
+    signed_by: "{{ docker_repo_key_url }}"
+    state: present
+    enabled: true
+
+- name: Install Docker CE and the Compose plugin
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+    update_cache: true     # refresh the package index so the new repository is seen
+
+- name: Enable and start the Docker service
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started

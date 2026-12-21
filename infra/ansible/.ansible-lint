@@ -1,0 +1,5 @@
+---
+exclude_paths:
+  - roles/defectdojo/files/     # contains the Compose-only "!override" tag, not Ansible YAML
+skip_list:
+  - yaml[line-length]           # long shell one-liners are easier to read unwrapped
