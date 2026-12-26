@@ -2,3 +2,6 @@
 # Install with: ansible-galaxy collection install -r requirements.yml
 collections:
   - name: community.docker
+  - name: https://github.com/RStephanH/vm-provisioner.git#/ansible/
+    type: git
+    version: master   
