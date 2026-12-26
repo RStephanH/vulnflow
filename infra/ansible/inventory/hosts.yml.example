@@ -1,0 +1,7 @@
+---
+# The inventory answers: "which machines do I manage, and how do I reach them?"
+all:
+  children:
+    vulnflow_servers:
+      hosts:
+        servername:               # inventory name (free choice)
