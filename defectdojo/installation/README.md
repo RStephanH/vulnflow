@@ -28,7 +28,7 @@ We do **not** edit any upstream file. HTTPS comes from upstream's own `docker-co
 ## What gets started
 
 | Service | Role |
-|---|---|
+| --- | --- |
 | `nginx` | Web entry point (HTTPS), the only service with a published port |
 | `uwsgi` | The DefectDojo application |
 | `celeryworker` | Background jobs (large imports, deduplication) |
@@ -85,7 +85,7 @@ sed -i "s|^NGINX_VERSION=.*|NGINX_VERSION=${DOJO_VERSION}|" .env
 `DD_BIND_IP` decides **who can reach DefectDojo**:
 
 | Value | Reachable from |
-|---|---|
+| --- | --- |
 | `127.0.0.1` (default) | This machine only. Use an SSH tunnel for remote access (step 6) |
 | IP of a network interface | Every machine that can reach that network |
 | `0.0.0.0` | Every interface, **including public ones. Avoid.** |
@@ -138,6 +138,34 @@ Make sure these entries are in the repository `.gitignore` **before your first `
 <path-to-installation-dir>/ssl/
 <path-to-installation-dir>/upstream/
 ```
+
+### 2.5 Access through a host name (optional)
+
+To reach DefectDojo at a name such as `dojo.vulnflow.internal` instead of the IP, four things are needed. In testing, login worked through the IP but failed through the name with "CSRF verification failed".
+
+**1. Resolve the name** on every client machine:
+
+```bash
+echo "<bind-ip> dojo.vulnflow.internal" | sudo tee -a /etc/hosts
+```
+
+**2. Add the name to the certificate**: append `, DNS:dojo.vulnflow.internal` to `subjectAltName` in step 2.3. If the certificate already exists, regenerate it (see [Renewing the certificate](#renewing-the-certificate-or-adding-an-address)).
+
+**3. Declare the origin** in `.env` (scheme, host and port, no trailing slash):
+
+```
+DD_CSRF_TRUSTED_ORIGINS=https://dojo.vulnflow.internal:8443
+```
+
+**4. Pass it to the application**: `.env` alone is not enough. In `docker-compose.local.yml`, add this under the existing `services:` key:
+
+```yaml
+  uwsgi:
+    environment:
+      DD_CSRF_TRUSTED_ORIGINS: "${DD_CSRF_TRUSTED_ORIGINS:-}"
+```
+
+If the stack is already running, apply with `dc up -d`, then `dc restart nginx`.
 
 ## 3. Start
 
@@ -304,12 +332,11 @@ From the installation directory:
 
 ```bash
 BIND_IP=$(grep '^DD_BIND_IP=' .env | cut -d= -f2)
+HOST_NAME=dojo.vulnflow.internal   # drop the DNS entry below if you use the IP only
 
 openssl req -x509 -subj '/CN=localhost' -nodes -newkey rsa:4096 \
   -keyout ssl/nginx.key -out ssl/nginx.crt -days 365 \
-  -addext "subjectAltName = DNS:localhost, IP:127.0.0.1, IP:::1, IP:${BIND_IP}"
-
-ls -ln ssl/nginx.key       # check the group and mode again
+  -addext "subjectAltName = DNS:localhost, IP:127.0.0.1, IP:::1, IP:${BIND_IP}, DNS:${HOST_NAME}"
 ```
 
 Re-apply the key permissions from step 3.2 if `ls -ln` shows the group or mode changed, then from `upstream/`: `dc restart nginx`. Distribute the new `nginx.crt` to every client that trusts it.
@@ -337,7 +364,7 @@ The certificate in `ssl/` is not touched by any of these commands. After changin
 ## Troubleshooting
 
 | Symptom | Check |
-|---|---|
+| --- | --- |
 | Browser warns "connection not private" | Expected without a trusted authority, see [About the certificate](#about-the-certificate) |
 | Name mismatch error (`curl`: "no alternative certificate subject name matches") | The address you typed is not in the certificate: `openssl x509 -in ssl/nginx.crt -noout -ext subjectAltName`, then regenerate with the address added |
 | `bind source path does not exist` on `dc config` / `dc up` | `ssl/nginx.crt` or `ssl/nginx.key` is missing, or `ssl/` is not **next to** `upstream/`: `ls -l ../ssl` from `upstream/` |
@@ -352,7 +379,7 @@ The certificate in `ssl/` is not touched by any of these commands. After changin
 | `manifest unknown` on pull | Docker Hub tag differs from the git tag, see step 2.1 |
 | Port published on `0.0.0.0`, or more than one published port | The `-f ../docker-compose.local.yml` flag is missing or not last, or Compose is older than 2.24 |
 | "Bad Request (400)" | `DD_ALLOWED_HOSTS` does not contain the address you typed |
-| Login fails with a CSRF or "Origin checking failed" error | Not confirmed in testing, but possible if the HTTPS origin does not match what the application expects. Check the DefectDojo configuration docs for `DD_CSRF_TRUSTED_ORIGINS` and set it to `https://<bind-ip>:8443` in `.env` and in the `uwsgi` environment |
+| Login fails with "CSRF verification failed" through a host name | Declare the origin in `.env` **and** in the `uwsgi` environment, see step 2.5 |
 | Application cannot reach the database | Inconsistent `DD_DATABASE_PASSWORD` / `DD_DATABASE_URL` |
 
 ## Deployed version

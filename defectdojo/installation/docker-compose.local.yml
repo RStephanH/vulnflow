@@ -34,6 +34,7 @@
 #   missing, instead of silently creating an empty directory in its place.
 services:
   nginx:
+    restart: unless-stopped
     environment:
       GENERATE_TLS_CERTIFICATE: 'false'
     volumes:
@@ -54,3 +55,16 @@ services:
         published: ${DD_TLS_PORT:-8443}
         host_ip: ${DD_BIND_IP:-127.0.0.1}
         protocol: tcp
+
+  uwsgi:
+    restart: unless-stopped
+    environment:
+      DD_CSRF_TRUSTED_ORIGINS: "${DD_CSRF_TRUSTED_ORIGINS:-}"
+  celeryworker:
+    restart: unless-stopped
+  celerybeat:
+    restart: unless-stopped
+  postgres:
+    restart: unless-stopped
+  valkey:
+    restart: unless-stopped
