@@ -8,7 +8,9 @@ defectdojo_version: "3.5.400"
 
 # Address DefectDojo listens on: 127.0.0.1 (this machine only) or the FIXED IP of an
 # internal interface. Never 0.0.0.0.
-defectdojo_bind_ip: "127.0.0.1"
+defectdojo_bind_ip: "192.168.122.10"
 
 # Extra names/addresses to put in the certificate, e.g. ["DNS:dojo.example.lan"]
-defectdojo_extra_sans: []
+defectdojo_domain: "dojo.vulnflow.internal"
+defectdojo_extra_sans:
+  - "DNS:{{ defectdojo_domain }}"

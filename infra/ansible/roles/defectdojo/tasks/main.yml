@@ -45,6 +45,10 @@
     dest: "{{ defectdojo_upstream_dir }}"
     version: "{{ defectdojo_version }}"
     depth: 1
+  register: defectdojo_clone
+  until: defectdojo_clone is succeeded
+  retries: 5
+  delay: 15
 
 # ---- Step 2.1: environment file ------------------------------------------------------
 # Secrets are generated ONCE (force: false = never overwrite an existing file).
@@ -72,6 +76,7 @@
     - { key: NGINX_VERSION, value: "{{ defectdojo_image_tag }}" }
     - { key: DD_BIND_IP, value: "{{ defectdojo_bind_ip }}" }
     - { key: DD_TLS_PORT, value: "{{ defectdojo_tls_port }}" }
+    - { key: DD_CSRF_TRUSTED_ORIGINS, value: "{{ defectdojo_csrf_trusted_origins }}" }
 
 - name: Install our compose override
   ansible.builtin.copy:
@@ -120,6 +125,10 @@
     env_files:
       - "{{ defectdojo_env_file }}"
     policy: missing
+  register: defectdojo_pull
+  until: defectdojo_pull is succeeded
+  retries: 5
+  delay: 15
 
 - name: Find the group id the nginx container runs with
   ansible.builtin.command: >-

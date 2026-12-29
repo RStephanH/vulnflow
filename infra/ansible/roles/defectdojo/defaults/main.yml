@@ -8,9 +8,12 @@ defectdojo_bind_ip: "127.0.0.1"
 defectdojo_tls_port: 8443
 defectdojo_cert_days: 365
 defectdojo_extra_sans: []
+defectdojo_domain: ""   # optional host name
+
 
 # Paths derived from the installation directory
 defectdojo_upstream_dir: "{{ defectdojo_install_dir }}/upstream"
 defectdojo_ssl_dir: "{{ defectdojo_install_dir }}/ssl"
 defectdojo_env_file: "{{ defectdojo_install_dir }}/.env"
 defectdojo_local_compose: "{{ defectdojo_install_dir }}/docker-compose.local.yml"
+defectdojo_csrf_trusted_origins: "https://{{ defectdojo_domain or defectdojo_bind_ip }}:{{ defectdojo_tls_port }}"

@@ -3,6 +3,7 @@
 # If you already have your own docker-compose.local.yml, replace this file with it.
 services:
   nginx:
+    restart: unless-stopped
     environment:
       GENERATE_TLS_CERTIFICATE: "false"
     ports: !override
@@ -13,3 +14,15 @@ services:
     volumes:
       - ../ssl/nginx.crt:/etc/nginx/ssl/nginx.crt:ro
       - ../ssl/nginx.key:/etc/nginx/ssl/nginx.key:ro
+  uwsgi:
+    restart: unless-stopped
+    environment:
+      DD_CSRF_TRUSTED_ORIGINS: "${DD_CSRF_TRUSTED_ORIGINS:-}"
+  celeryworker:
+    restart: unless-stopped
+  celerybeat:
+    restart: unless-stopped
+  postgres:
+    restart: unless-stopped
+  valkey:
+    restart: unless-stopped
