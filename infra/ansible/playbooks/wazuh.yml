@@ -1,0 +1,9 @@
+---
+- name: Deploy Wazuh (Docker CE + Docker Compose)
+  hosts: wazuh_servers
+  become: true
+  roles:
+    - role: rstephanh.vm_provisioner.docker   # step 0: Docker Engine
+      tags: [docker]
+    - role: wazuh
+      tags: [wazuh]

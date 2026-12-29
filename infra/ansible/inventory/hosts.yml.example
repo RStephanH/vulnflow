@@ -5,3 +5,6 @@ all:
     vulnflow_servers:
       hosts:
         servername:               # inventory name (free choice)
+    wazuh_servers:
+      hosts:
+        servername:

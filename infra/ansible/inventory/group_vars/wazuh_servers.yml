@@ -1,0 +1,9 @@
+---
+# Variables applied to every host of the "wazuh_servers" group.
+wazuh_version: "5.0.0"
+
+# Dashboard, manager API and indexer: 127.0.0.1 or the FIXED IP of an internal interface.
+wazuh_bind_ip: "127.0.0.1"
+
+# FIXED IP the agents use to reach this server (mandatory, never 0.0.0.0).
+wazuh_agent_address: ""

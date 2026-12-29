@@ -5,3 +5,4 @@ collections:
   - name: https://github.com/RStephanH/vm-provisioner.git#/ansible/
     type: git
     version: master   
+  - name: ansible.posix

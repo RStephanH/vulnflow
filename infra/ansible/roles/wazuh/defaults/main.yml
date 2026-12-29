@@ -1,0 +1,18 @@
+---
+wazuh_install_dir: /opt/vulnflow/wazuh
+wazuh_project_name: wazuh
+wazuh_repo_url: https://github.com/wazuh/wazuh-docker
+wazuh_version: "5.0.0"
+wazuh_bind_ip: "127.0.0.1"
+wazuh_agent_address: ""
+wazuh_dashboard_port: 443
+wazuh_indexer_heap_size: 2g
+
+# Paths derived from the installation directory
+wazuh_upstream_dir: "{{ wazuh_install_dir }}/upstream"
+wazuh_stack_dir: "{{ wazuh_upstream_dir }}/single-node"
+wazuh_env_file: "{{ wazuh_install_dir }}/.env"
+wazuh_local_compose: "{{ wazuh_install_dir }}/docker-compose.local.yml"
+wazuh_compose_files:
+  - docker-compose.yml
+  - "{{ wazuh_local_compose }}"

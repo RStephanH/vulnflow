@@ -1,0 +1,144 @@
+---
+# ---- Prerequisites -----------------------------------------------------------------
+- name: Check the variables
+  ansible.builtin.assert:
+    that:
+      - wazuh_version | length > 0
+      - wazuh_bind_ip != '0.0.0.0'
+      - wazuh_agent_address | length > 0
+      - wazuh_agent_address != '0.0.0.0'
+    fail_msg: "Set wazuh_version and wazuh_agent_address; never use 0.0.0.0."
+
+- name: Install git, openssl and curl
+  ansible.builtin.apt:
+    name: [git, openssl, curl]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Read the Docker Compose version
+  ansible.builtin.command: docker compose version --short
+  register: wazuh_compose_version
+  changed_when: false
+
+- name: Check Compose >= 2.24
+  ansible.builtin.assert:
+    that:
+      - wazuh_compose_version.stdout | trim | regex_replace('^v', '') is version('2.24', '>=')
+    fail_msg: "Docker Compose >= 2.24 is required."
+
+- name: Set vm.max_map_count for the indexer
+  ansible.posix.sysctl:
+    name: vm.max_map_count
+    value: "262144"
+    sysctl_file: /etc/sysctl.d/99-wazuh-max-map-count.conf
+
+# ---- Step 1: clone at a pinned version ----------------------------------------------
+- name: Create the installation directory
+  ansible.builtin.file:
+    path: "{{ wazuh_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Clone wazuh-docker at the pinned tag
+  ansible.builtin.git:
+    repo: "{{ wazuh_repo_url }}"
+    dest: "{{ wazuh_upstream_dir }}"
+    version: "v{{ wazuh_version }}"
+    depth: 1
+
+# ---- Step 2: certificates and credentials (generated once) --------------------------
+- name: Download the certificate tool
+  ansible.builtin.get_url:
+    url: "https://packages.wazuh.com/production/5.x/installation-assistant/wazuh-certs-tool-{{ wazuh_version }}.sh"
+    dest: "{{ wazuh_stack_dir }}/wazuh-certs-tool.sh"
+    mode: "0644"
+
+- name: Describe the nodes (only if missing)
+  ansible.builtin.copy:
+    dest: "{{ wazuh_stack_dir }}/config.yml"
+    mode: "0644"
+    force: false
+    content: |
+      nodes:
+        indexer:
+          - name: wazuh.indexer
+            dns: "wazuh.indexer"
+        manager:
+          - name: wazuh.manager
+            dns: "wazuh.manager"
+        dashboard:
+          - name: wazuh.dashboard
+            dns: "wazuh.dashboard"
+
+- name: Generate the certificates (only if missing)
+  ansible.builtin.command:
+    argv:
+      - bash
+      - ../tools/utils/deployment/certificates-conf.sh
+      - --cert
+      - --copy
+      - --priv
+      - --agent-san
+      - "{{ wazuh_agent_address }}"
+    chdir: "{{ wazuh_stack_dir }}"
+    creates: "{{ wazuh_stack_dir }}/config/root-ca/certs/root-ca.pem"
+
+- name: Generate the passwords (only if missing)
+  ansible.builtin.command:
+    argv: [bash, ../tools/utils/deployment/credentials-conf.sh]
+    chdir: "{{ wazuh_stack_dir }}"
+    creates: "{{ wazuh_stack_dir }}/config/credentials/indexer.env"
+
+# ---- Step 3: configuration and start ------------------------------------------------
+- name: Write the .env file
+  ansible.builtin.copy:
+    dest: "{{ wazuh_env_file }}"
+    mode: "0644"
+    content: |
+      WAZUH_BIND_IP={{ wazuh_bind_ip }}
+      WAZUH_AGENT_IP={{ wazuh_agent_address }}
+      WAZUH_DASHBOARD_PORT={{ wazuh_dashboard_port }}
+      INDEXER_HEAP_SIZE={{ wazuh_indexer_heap_size }}
+
+- name: Install our compose override
+  ansible.builtin.copy:
+    src: docker-compose.local.yml
+    dest: "{{ wazuh_local_compose }}"
+    mode: "0644"
+
+- name: Start Wazuh and wait until the containers are healthy
+  community.docker.docker_compose_v2:
+    project_src: "{{ wazuh_stack_dir }}"
+    project_name: "{{ wazuh_project_name }}"
+    files: "{{ wazuh_compose_files }}"
+    env_files:
+      - "{{ wazuh_env_file }}"
+    state: present
+    wait: true
+    wait_timeout: 600
+
+# ---- Step 4: verify -----------------------------------------------------------------
+- name: Check the dashboard
+  ansible.builtin.uri:
+    url: "https://{{ wazuh_bind_ip }}:{{ wazuh_dashboard_port }}/app/login"
+    validate_certs: false   # the certificate only names "wazuh.dashboard"
+  register: wazuh_web
+  until: wazuh_web.status | default(0) == 200
+  retries: 30
+  delay: 10
+
+# ---- Step 5: admin password (only with --tags admin_password) -----------------------
+- name: Read the admin password
+  ansible.builtin.command: >-
+    grep '^WAZUH_INDEXER_ADMIN_PASSWORD=' {{ wazuh_stack_dir }}/config/credentials/indexer.env
+  register: wazuh_admin_password
+  changed_when: false
+  tags: [never, admin_password]
+
+- name: Display it (store it in a password manager, never in Git)
+  ansible.builtin.debug:
+    msg: "{{ wazuh_admin_password.stdout }}"
+  tags: [never, admin_password]
